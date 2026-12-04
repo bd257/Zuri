@@ -34,3 +34,123 @@ select{border:1px solid var(--line);background:var(--bg);color:var(--ink);border
 .msg{color:var(--muted);font-size:.9rem;margin:10px 0 0;min-height:1.3em}
 .task{border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:10px;background:var(--bg)}
 .task .top{display:flex;justify-content:space-between;gap:10px;font-size:.95rem}
+.name{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.state{color:var(--muted);white-space:nowrap}
+.bar{height:7px;border-radius:99px;background:var(--bar);margin:10px 0 8px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--accent);border-radius:99px}
+.task.done .bar i{background:var(--warm)}
+.acts button{background:none;border:0;color:var(--accent);font:inherit;font-size:.88rem;cursor:pointer;padding:0 14px 0 0;text-decoration:underline}
+.empty{color:var(--muted);margin:0}
+.clear{float:right;background:none;border:0;color:var(--muted);font:inherit;font-size:.88rem;cursor:pointer;text-decoration:underline}
+footer{color:var(--muted);font-size:.82rem}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">🦭 Zuri</div>
+    <button class="theme" id="theme" type="button" aria-label="Switch light or dark theme">Theme</button>
+  </header>
+
+  <form class="card" id="form">
+    <h2>Paste link</h2>
+    <div class="row">
+      <input id="url" type="text" inputmode="url" placeholder="https://" aria-label="Link to download" autocomplete="off">
+      <button class="paste" id="pasteBtn" type="button">Paste</button>
+    </div>
+
+    <div class="opts">
+      <div class="seg" role="radiogroup" aria-label="Download type">
+        <label><input type="radio" name="type" value="Video" checked><span>Video</span></label>
+        <label><input type="radio" name="type" value="Audio"><span>Audio</span></label>
+      </div>
+      <select id="quality" aria-label="Quality"></select>
+    </div>
+
+    <button class="go" type="submit">Download</button>
+    <p class="msg" id="msg" role="status"></p>
+  </form>
+
+  <section class="card" aria-labelledby="dl">
+    <button class="clear" id="clear" type="button">Clear finished</button>
+    <h2 id="dl">Downloads</h2>
+    <div id="list"></div>
+    <p class="empty" id="empty">No downloads yet. Paste a link above.</p>
+  </section>
+
+  <footer>Demo page: it shows the interface only and does not download real files. Based on the open-source Seal app (GPL-3.0).</footer>
+</div>
+
+<script>
+(function(){
+  var $=function(id){return document.getElementById(id)};
+  var root=document.documentElement;
+  $('theme').onclick=function(){
+    var dark=root.getAttribute('data-theme')==='dark'||(!root.getAttribute('data-theme')&&matchMedia('(prefers-color-scheme: dark)').matches);
+    root.setAttribute('data-theme',dark?'light':'dark');
+  };
+
+  var Q={Video:['Best quality','1080p','720p','480p','360p'],Audio:['Best quality','MP3','M4A','Opus']};
+  function fillQ(){
+    var t=document.querySelector('input[name=type]:checked').value;
+    $('quality').innerHTML=Q[t].map(function(q){return '<option>'+q+'</option>'}).join('');
+  }
+  document.querySelectorAll('input[name=type]').forEach(function(r){r.onchange=fillQ});
+  fillQ();
+
+  $('pasteBtn').onclick=function(){
+    if(navigator.clipboard&&navigator.clipboard.readText){
+      navigator.clipboard.readText().then(function(t){$('url').value=t.trim()}).catch(function(){$('msg').textContent='Allow clipboard access, or paste the link manually.'});
+    }else{$('msg').textContent='Paste the link manually into the box.'}
+  };
+
+  var tasks=[];
+  function refresh(){$('empty').style.display=tasks.length?'none':'block'}
+  function nameFrom(v){try{return new URL(v).hostname.replace(/^www\./,'')}catch(e){return null}}
+
+  function add(host,type,quality){
+    var el=document.createElement('div');el.className='task';
+    el.innerHTML='<div class="top"><span class="name"></span><span class="state">Starting</span></div><div class="bar"><i></i></div><div class="acts"><button type="button">Cancel</button><button type="button">Remove</button></div>';
+    el.querySelector('.name').textContent=host+' · '+type+' · '+quality;
+    $('list').insertBefore(el,$('list').firstChild);
+    var t={el:el,p:0,speed:1+Math.random()*3,on:true};
+    var b=el.querySelectorAll('button');
+    b[0].onclick=function(){
+      if(t.p>=100)return;
+      t.on=!t.on;
+      el.querySelector('.state').textContent=t.on?Math.round(t.p)+'%':'Canceled';
+      b[0].textContent=t.on?'Cancel':'Resume';
+    };
+    b[1].onclick=function(){tasks.splice(tasks.indexOf(t),1);el.remove();refresh()};
+    tasks.push(t);refresh();
+  }
+
+  $('form').onsubmit=function(e){
+    e.preventDefault();
+    var host=nameFrom($('url').value.trim());
+    if(!host){$('msg').textContent='Enter a full link that starts with https://';$('url').focus();return}
+    var type=document.querySelector('input[name=type]:checked').value;
+    add(host,type,$('quality').value);
+    $('url').value='';$('msg').textContent='Added to Downloads.';
+  };
+
+  $('clear').onclick=function(){
+    tasks=tasks.filter(function(t){if(t.p>=100){t.el.remove();return false}return true});refresh();
+  };
+
+  setInterval(function(){
+    tasks.forEach(function(t){
+      if(!t.on||t.p>=100)return;
+      t.p=Math.min(100,t.p+t.speed);
+      t.el.querySelector('i').style.width=t.p+'%';
+      var s=t.el.querySelector('.state');
+      if(t.p>=100){s.textContent='Done';t.el.classList.add('done');t.el.querySelector('button').style.display='none'}
+      else s.textContent=Math.round(t.p)+'%';
+    });
+  },200);
+  refresh();
+})();
+</script>
+</body>
+</html>
